@@ -1,0 +1,42 @@
+@startuml
+title DFD 1. Источник транзакционных событий
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam ArrowColor #52677A
+skinparam PackageBorderColor #78909C
+skinparam PackageBackgroundColor #F7F9FA
+
+actor "Платёжный сервис\n(синтетический источник)" as Source
+
+package "Операционный слой / граница доверия банка" {
+  component "P1. Записать операцию\nи outbox-событие" as WriteOp
+  database "D1. SQLite\npayment_transaction\noutbox_event" as SourceDB
+  component "P2. Опубликовать\nнеопубликованные записи" as Publisher
+}
+
+queue "D2. Kafka topic\ntransactions" as Kafka
+component "ИАС антифрод\nconsumer" as Consumer
+
+Source --> WriteOp : поручение
+WriteOp --> SourceDB : операция + outbox\nв одной транзакции
+SourceDB --> Publisher : неопубликованные события
+Publisher --> Kafka : версионированное событие\nключ customer_ref
+Kafka --> Consumer : поток событий
+
+note bottom of Publisher
+  В учебном комплекте используется SQLite outbox и publisher.
+  Промышленный CDC здесь не реализован.
+end note
+
+legend right
+  |= Обозначение |= Смысл |
+  | Прямоугольник | Процесс / компонент |
+  | Цилиндр | Хранилище данных |
+  | Очередь | Поток сообщений |
+  | Стрелка | Направление передачи данных |
+endlegend
+@enduml

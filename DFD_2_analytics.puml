@@ -1,0 +1,71 @@
+@startuml
+title DFD 2. Аналитическая обработка и рабочее место антифрода
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam ArrowColor #52677A
+skinparam PackageBorderColor #78909C
+skinparam PackageBackgroundColor #F7F9FA
+
+queue "D1. Kafka topic\ntransactions" as Kafka
+database "D2. SQLite\nоперации / решения / кейсы" as DB
+
+package "Python контейнеры" {
+  component "P1. Проверка полей,\nтипов и версии схемы" as Validate
+  component "P2. Дедупликация и признаки\nокон частоты/суммы" as Features
+  component "P3. R-01…R-04\nи скоринг ML-01" as Scoring
+  component "P4. Аналитический API\nFastAPI" as API
+  component "P5. Экспорт метрик\nPrometheus client" as Exporter
+}
+
+component "P6. Рабочее место\nаналитика / браузер" as UI
+component "Prometheus\nхранение метрик" as Prometheus
+component "Grafana\nдашборд" as Grafana
+actor "Аналитик антифрода" as Analyst
+actor "Администратор правил" as Admin
+
+Kafka --> Validate : JSON event
+Validate --> DB : quarantine / processed_event
+Validate --> Features : valid event
+Features --> Scoring : сумма, канал и окна клиента
+Scoring --> DB : ALLOW / REVIEW, причины,
+Scoring --> DB : feature snapshot, rule versions
+Scoring --> DB : OPEN case для промежуточного скоринга
+Scoring --> DB : авто-CLOSED FRAUD / LEGITIMATE
+Scoring --> DB : AUTO_RESOLVE_CASE в audit_event
+Scoring --> DB : сгруппировать R-02 кейсы по клиенту/окну
+UI --> API : список, поиск и карточка кейса
+API --> DB : чтение кейсов и запись аудита
+API --> DB : исход FRAUD / LEGITIMATE
+API --> DB : пакетный исход группы частых операций
+API --> DB : версионированное изменение порога
+DB --> Exporter : решения, кейсы и run metrics
+Exporter --> Prometheus : /metrics
+Prometheus --> Grafana : PromQL
+Analyst --> UI : расследовать и закрыть кейс
+Admin --> UI : управлять порогами правил/скоринга
+
+note bottom of Scoring
+  R-03 проверяет сумму операций клиента за 5 минут.
+  R-04 отмечает время 00:00–06:00 UTC.
+  ML-01 — логистический скоринг с фиксированными коэффициентами,
+  он не обучен на размеченных данных.
+end note
+
+note bottom of Prometheus
+  Метрики отражают состояние локальной SQLite и последний прогон.
+  Kafka lag и production SLA не измеряются.
+end note
+
+legend right
+  |= Элемент |= Реализация |
+  | P1–P3 | run_demo.py, consumer scoring |
+  | P4 / P6 | web_app.py и web/index.html |
+  | P5 | metrics_exporter.py |
+  | D1 | Одноузловая Kafka в Docker Compose |
+  | D2 | Локальная SQLite |
+endlegend
+@enduml
